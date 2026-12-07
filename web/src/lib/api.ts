@@ -310,11 +310,11 @@ export const api = {
     post<{ ok: boolean }>("/auth/change-password", { old_password: oldPassword, new_password: newPassword }),
 
   // This collector is always live, including when unrelated ARTEX screens use mocks.
-  analyzePublicSite: async (url: string, signal?: AbortSignal): Promise<PublicSiteAnalysis> => {
+  analyzePublicSite: async (url: string, signal?: AbortSignal, sourceHtml?: string): Promise<PublicSiteAnalysis> => {
     const response = await apiFetch("/bombai/public-analysis", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url }),
+      body: JSON.stringify({ url, ...(sourceHtml === undefined ? {} : { source_html: sourceHtml }) }),
       signal,
     });
     if (!response.ok)

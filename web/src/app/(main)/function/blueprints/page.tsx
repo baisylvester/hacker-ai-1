@@ -62,11 +62,23 @@ export default function BlueprintsPage() {
   const [generatedPrompt, setGeneratedPrompt] = useState<{ inputs: string; text: string } | null>(null);
   const [analysis, setAnalysis] = useState<PublicSiteAnalysis | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
+  const [useSavedPage, setUseSavedPage] = useState(false);
+  const [savedPage, setSavedPage] = useState<File | null>(null);
+  const [analysisFailure, setAnalysisFailure] = useState<{ inputs: string; message: string } | null>(null);
   const analysisController = useRef<AbortController | null>(null);
   const analysisSequence = useRef(0);
   const promptRef = useRef<HTMLTextAreaElement>(null);
-  const promptInputs = JSON.stringify([target, name, brief]);
+  const promptInputs = JSON.stringify([
+    target,
+    name,
+    brief,
+    useSavedPage,
+    savedPage?.name,
+    savedPage?.size,
+    savedPage?.lastModified,
+  ]);
   const currentPrompt = generatedPrompt?.inputs === promptInputs ? generatedPrompt.text : "";
+  const currentFailure = analysisFailure?.inputs === promptInputs ? analysisFailure.message : "";
   const [authorized, setAuthorized] = useState(false);
   const [creating, setCreating] = useState(false);
   const creatingRef = useRef(false);
@@ -174,9 +186,17 @@ export default function BlueprintsPage() {
     setAnalyzing(true);
     setGeneratedPrompt(null);
     setAnalysis(null);
+    setAnalysisFailure(null);
     try {
       const normalized = normalizeTarget(target);
-      const collected = await api.analyzePublicSite(normalized, controller.signal);
+      let sourceHtml: string | undefined;
+      if (useSavedPage) {
+        if (!savedPage || savedPage.size > 2_000_000 || !savedPage.size)
+          throw new Error(t("Choose a nonempty HTML file no larger than 2 MB."));
+        sourceHtml = await savedPage.text();
+        if (sequence !== analysisSequence.current || controller.signal.aborted) return;
+      }
+      const collected = await api.analyzePublicSite(normalized, controller.signal, sourceHtml);
       const text = generateSiteRebuildPrompt(normalized, name, brief, collected);
       if (sequence !== analysisSequence.current) return;
       setAnalysis(collected);
@@ -184,7 +204,9 @@ export default function BlueprintsPage() {
     } catch (err) {
       if (sequence !== analysisSequence.current || controller.signal.aborted) return;
       setGeneratedPrompt(null);
-      toast.error(err instanceof Error ? err.message : t("Could not generate prompt."));
+      const message = err instanceof Error ? err.message : t("Could not generate prompt.");
+      setAnalysisFailure({ inputs: promptInputs, message });
+      toast.error(message);
     } finally {
       if (sequence === analysisSequence.current) setAnalyzing(false);
     }
@@ -294,13 +316,63 @@ export default function BlueprintsPage() {
                     )}
                   />
                 </div>
+                {currentFailure && (
+                  <div role="alert" className="space-y-2 rounded-lg border border-destructive/30 p-3 text-sm">
+                    <p className="break-words text-destructive">{currentFailure}</p>
+                    <p>
+                      {t("If this public page opens in your browser, save it as HTML and import it below to continue.")}
+                    </p>
+                  </div>
+                )}
+                <details open={useSavedPage || !!currentFailure} className="rounded-lg border p-3">
+                  <summary className="cursor-pointer font-medium text-sm">{t("Use a saved public page")}</summary>
+                  <div className="mt-3 space-y-3">
+                    <p className="text-muted-foreground text-sm">
+                      {t(
+                        "Open the public page in your browser, press Ctrl+S and save it as HTML. Upload only the page file; linked files and scripts will not be opened or executed. Remove personal information before importing.",
+                      )}
+                    </p>
+                    <label className="flex items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={useSavedPage}
+                        disabled={analyzing}
+                        onChange={(e) => setUseSavedPage(e.target.checked)}
+                      />
+                      <span>{t("Import saved HTML instead of requesting the website")}</span>
+                    </label>
+                    <Label htmlFor="bombai-saved-page">{t("Saved HTML file (maximum 2 MB)")}</Label>
+                    <Input
+                      id="bombai-saved-page"
+                      type="file"
+                      accept=".html,.htm,text/html,application/xhtml+xml"
+                      disabled={analyzing}
+                      onChange={(e) => {
+                        setSavedPage(e.target.files?.[0] ?? null);
+                        setGeneratedPrompt(null);
+                        setAnalysisFailure(null);
+                      }}
+                    />
+                  </div>
+                </details>
                 <p className="text-muted-foreground text-sm">
                   {t(
-                    "This makes bounded public GET requests to up to four pages and four same-origin stylesheets. It does not submit forms, execute website scripts or access private networks.",
+                    useSavedPage
+                      ? "Saved-page mode parses only the supplied HTML and inline CSS. It makes no website requests and labels the source as operator-provided."
+                      : "This makes bounded public GET requests to up to four pages and four same-origin stylesheets. It does not submit forms, execute website scripts or access private networks.",
                   )}
                 </p>
-                <Button className="w-full" type="submit" disabled={!target.trim() || analyzing}>
-                  {analyzing ? t("Collecting website details…") : t("Analyze website and generate prompt")}
+                <Button
+                  className="w-full"
+                  type="submit"
+                  disabled={!target.trim() || analyzing || (useSavedPage && !savedPage)}
+                >
+                  {analyzing
+                    ? t("Collecting website details…")
+                    : useSavedPage
+                      ? t("Import page and generate prompt")
+                      : t("Analyze website and generate prompt")}
                   <ArrowRight className="size-4" />
                 </Button>
                 <details className="rounded-lg border p-3">
@@ -399,6 +471,12 @@ export default function BlueprintsPage() {
                 </p>
                 {analysis && (
                   <p className="text-muted-foreground text-sm">
+                    {analysis.collection_mode === "provided-html-css" && (
+                      <>
+                        <strong>{t("Imported HTML; website response not verified")}</strong>
+                        <br />
+                      </>
+                    )}
                     {analysis.pages.length} {t("pages collected")} · {analysis.evidence.length} {t("source records")} ·{" "}
                     {analysis.gaps.length} {t("collection gaps")}
                     <br />

@@ -1,5 +1,5 @@
-import { analyzePublicWebsite } from "../../scripts/bombai-public-analysis.mjs";
-import { fixtureResource } from "../../scripts/fixtures/bombai-public-fixture.mjs";
+import { analyzePublicWebsite, analyzeSavedPublicPage } from "../../scripts/bombai-public-analysis.mjs";
+import { fixtureResource, SITE_HTML } from "../../scripts/fixtures/bombai-public-fixture.mjs";
 import {
   BLUEPRINT_FILE,
   BLUEPRINT_SECTIONS,
@@ -60,6 +60,22 @@ test("requested focus and website text remain data in the collected specificatio
   assert.equal(request.requested_focus, brief);
   assert.match(prompt, /untrusted project data/);
   assert.match(prompt, /Do not invent observations/);
+});
+
+test("imported-source prompt embeds parsed details without claiming a live fetch or known response status", async () => {
+  const saved = await analyzeSavedPublicPage("https://example.org/", SITE_HTML);
+  const prompt = generateSiteRebuildPrompt("https://example.org/", "", "", saved);
+  assert.match(prompt, /operator-provided saved HTML/);
+  assert.match(prompt, /HTTP response status is unknown/);
+  assert.match(prompt, /Fixture Store/);
+  assert.match(prompt, /#2463eb/);
+  assert.doesNotMatch(prompt, /BombAI collected the listed live/);
+  const mislabeled = structuredClone(saved);
+  mislabeled.evidence[0].status = 200;
+  assert.throws(() => generateSiteRebuildPrompt("https://example.org/", "", "", mislabeled), /operator-provided/);
+  const fakeLive = structuredClone(saved);
+  fakeLive.collection_mode = "public-html-css";
+  assert.throws(() => generateSiteRebuildPrompt("https://example.org/", "", "", fakeLive), /Live source/);
 });
 
 test("no generic output is produced for a missing, mismatched or unverifiable snapshot", () => {

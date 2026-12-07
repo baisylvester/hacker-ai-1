@@ -77,6 +77,21 @@ export async function resolvePublicIPv4(host, resolver = lookup) {
   return address.address;
 }
 
+export class PublicResourceError extends Error {
+  constructor(url, status) {
+    const denied = status === 401 || status === 403;
+    super(
+      denied
+        ? `The website denied BombAI's public request (HTTP ${status}) at ${url}. If this public page opens normally in your browser, save it as HTML and choose "Use a saved public page". Otherwise choose a publicly accessible page or request access from the site operator.`
+        : `Public resource returned HTTP ${status} at ${url}.`,
+    );
+    this.name = "PublicResourceError";
+    this.code = denied ? "PUBLIC_ACCESS_DENIED" : "PUBLIC_HTTP_ERROR";
+    this.resourceURL = url;
+    this.upstreamStatus = status;
+  }
+}
+
 export async function fetchPublicResource(
   input,
   {
@@ -117,8 +132,7 @@ export async function fetchPublicResource(
       current = next;
       continue;
     }
-    if (result.status < 200 || result.status >= 300)
-      throw new Error(`Public resource returned HTTP ${result.status}; no access barrier was bypassed.`);
+    if (result.status < 200 || result.status >= 300) throw new PublicResourceError(current.href, result.status);
     const expected = kind === "css" ? /text\/css/i : /(?:text\/html|application\/xhtml\+xml)/i;
     if (!expected.test(result.contentType))
       throw new Error(`Expected ${kind === "css" ? "CSS" : "HTML"} but the resource has another content type.`);

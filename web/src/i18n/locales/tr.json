@@ -2894,5 +2894,14 @@
   "source records": "source records",
   "collection gaps": "collection gaps",
   "Collected sources and limitations": "Collected sources and limitations",
-  "Download collected details": "Toplanan ayrıntıları indir"
+  "Download collected details": "Toplanan ayrıntıları indir",
+  "Choose a nonempty HTML file no larger than 2 MB.": "Choose a nonempty HTML file no larger than 2 MB.",
+  "If this public page opens in your browser, save it as HTML and import it below to continue.": "If this public page opens in your browser, save it as HTML and import it below to continue.",
+  "Use a saved public page": "Use a saved public page",
+  "Open the public page in your browser, press Ctrl+S and save it as HTML. Upload only the page file; linked files and scripts will not be opened or executed. Remove personal information before importing.": "Open the public page in your browser, press Ctrl+S and save it as HTML. Upload only the page file; linked files and scripts will not be opened or executed. Remove personal information before importing.",
+  "Import saved HTML instead of requesting the website": "Import saved HTML instead of requesting the website",
+  "Saved HTML file (maximum 2 MB)": "Saved HTML file (maximum 2 MB)",
+  "Import page and generate prompt": "Import page and generate prompt",
+  "Imported HTML; website response not verified": "Imported HTML; website response not verified",
+  "Saved-page mode parses only the supplied HTML and inline CSS. It makes no website requests and labels the source as operator-provided.": "Saved-page mode parses only the supplied HTML and inline CSS. It makes no website requests and labels the source as operator-provided."
 }

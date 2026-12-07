@@ -24,7 +24,7 @@ export interface PublicSiteAnalysis {
   requested_url: string;
   canonical_url: string;
   captured_at: string;
-  collection_mode: "public-html-css";
+  collection_mode: "public-html-css" | "provided-html-css";
   pages: PublicPage[];
   styles: {
     reference: string;
@@ -34,7 +34,14 @@ export interface PublicSiteAnalysis {
     font_faces: Record<string, string>[];
     truncated: boolean;
   }[];
-  evidence: { id: string; url: string; status: number; content_type: string; sha256: string }[];
+  evidence: {
+    id: string;
+    url: string;
+    status: number | null;
+    content_type: string;
+    sha256: string;
+    acquisition?: "operator-provided";
+  }[];
   gaps: string[];
   skipped_routes: string[];
 }
@@ -44,7 +51,7 @@ export function assertPublicAnalysis(value: unknown, target: string): asserts va
   const report = value as Partial<PublicSiteAnalysis>;
   if (
     report.schema_version !== "bombai.public-site/v1" ||
-    report.collection_mode !== "public-html-css" ||
+    !["public-html-css", "provided-html-css"].includes(report.collection_mode ?? "") ||
     report.requested_url !== new URL(target).href ||
     !report.canonical_url ||
     !report.captured_at ||
@@ -62,6 +69,19 @@ export function assertPublicAnalysis(value: unknown, target: string): asserts va
     !Array.isArray(report.skipped_routes)
   )
     throw new Error("The analyzer returned incomplete website details.");
+  for (const evidence of report.evidence) {
+    if (report.collection_mode === "provided-html-css") {
+      if (evidence.acquisition !== "operator-provided" || evidence.status !== null)
+        throw new Error("Imported source must be labeled operator-provided with unknown HTTP status.");
+    } else if (
+      evidence.acquisition ||
+      !Number.isInteger(evidence.status) ||
+      (evidence.status ?? 0) < 200 ||
+      (evidence.status ?? 0) >= 300
+    ) {
+      throw new Error("Live source must have a successful observed HTTP status.");
+    }
+  }
   const canonical = new URL(report.canonical_url);
   const requested = new URL(target);
   if (

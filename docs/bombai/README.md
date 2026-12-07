@@ -31,6 +31,24 @@ samples are bounded. Screenshots, authenticated workflows and private backend
 topology remain unknown. Access challenges and pages with no useful HTML structure
 fail explicitly; there is no generic or demo-results fallback for this action.
 
+#### Recover from HTTP 403 or another access denial
+
+An HTTP 403 is a refusal from the target website, not a BombAI login error. BombAI
+shows the exact failing URL and keeps a recovery message visible. It does not retry
+with spoofed identities, rotate proxies or bypass a challenge.
+
+If the public page opens normally in your browser, save it with **Ctrl+S** as an
+HTML file. In BombAI, expand **Use a saved public page**, enable **Import saved HTML
+instead of requesting the website**, choose that HTML file (up to 2 MB), keep the
+original public URL in **Website URL**, and select **Import page and generate
+prompt**. Remove personal information before importing.
+
+Import mode parses the supplied HTML and inline styles without contacting the
+website, executing scripts, reading local asset folders or fetching linked pages
+and external stylesheets. The prompt labels it operator-provided, with an
+unverified URL attribution and unknown HTTP status. A saved denial/challenge page
+or empty JavaScript shell still cannot produce an invented reconstruction.
+
 The collector is loopback-only and accepts JSON POST requests only from configured
 local UI origins. It validates public IPv4 destinations, rejects private/reserved
 networks and nonstandard ports, pins each dial to its validated DNS result, rechecks

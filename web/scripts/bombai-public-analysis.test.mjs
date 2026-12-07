@@ -1,14 +1,21 @@
 import { createAnalyzerServer } from "./bombai-analyzer-server.mjs";
-import { analyzePublicWebsite, extractDeclaredStyles, extractPublicPage } from "./bombai-public-analysis.mjs";
+import {
+  analyzePublicWebsite,
+  analyzeSavedPublicPage,
+  extractDeclaredStyles,
+  extractPublicPage,
+} from "./bombai-public-analysis.mjs";
 import {
   canonicalRedirectAllowed,
   fetchPublicResource,
   isPublicIPv4,
+  PublicResourceError,
   publicURL,
   resolvePublicIPv4,
 } from "./bombai-public-fetch.mjs";
 import { fixtureResource, SITE_HTML } from "./fixtures/bombai-public-fixture.mjs";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import http from "node:http";
 import test from "node:test";
 
@@ -79,6 +86,64 @@ test("page and CSS collection failures remain explicit gaps", async () => {
   assert.ok(report.gaps.some((gap) => gap.includes("/about") && gap.includes("403")));
   assert.ok(report.gaps.some((gap) => gap.includes("Stylesheet") && gap.includes("403")));
   assert.equal(report.pages.length, 2);
+});
+
+test("a denied public request names the failing URL and offers saved-page recovery without retrying", async () => {
+  let requests = 0;
+  const url = "https://arta.gov.ph/fileacomplaint/";
+  await assert.rejects(
+    () =>
+      fetchPublicResource(url, {
+        resolver: async () => [{ address: "93.184.216.34", family: 4 }],
+        requestResource: async () => {
+          requests++;
+          return { status: 403 };
+        },
+      }),
+    (error) => {
+      assert.equal(error.code, "PUBLIC_ACCESS_DENIED");
+      assert.equal(error.resourceURL, url);
+      assert.equal(error.upstreamStatus, 403);
+      assert.match(error.message, /save it as HTML/);
+      return true;
+    },
+  );
+  assert.equal(requests, 1);
+});
+
+test("saved public HTML produces real structure and inline CSS with explicit imported-source provenance", async () => {
+  const report = await analyzeSavedPublicPage("https://example.org/", SITE_HTML);
+  assert.equal(report.collection_mode, "provided-html-css");
+  assert.equal(report.pages.length, 1);
+  assert.equal(report.pages[0].title, "Fixture Store");
+  assert.ok(report.styles.some((style) => style.variables.some((v) => v.name === "--brand")));
+  assert.deepEqual(
+    report.evidence.map((e) => [e.status, e.acquisition]),
+    [[null, "operator-provided"]],
+  );
+  assert.ok(report.gaps.some((gap) => gap.includes("no website requests")));
+  assert.ok(report.gaps.some((gap) => gap.includes("external CSS")));
+  assert.ok(report.skipped_routes.includes("https://example.org/about"));
+  assert.ok(!JSON.stringify(report).includes("DO_NOT_EXPORT"));
+});
+
+test("saved source rejects empty, oversized, challenged and unstructured HTML", async () => {
+  for (const html of [
+    null,
+    "",
+    "x".repeat(2_000_001),
+    "<title>Access Denied</title>",
+    "<title>403 Forbidden</title><h1>Forbidden</h1>",
+    "<div id='root'></div>",
+  ])
+    await assert.rejects(() => analyzeSavedPublicPage("https://example.org/", html));
+  await assert.rejects(() => analyzeSavedPublicPage("http://127.0.0.1/", SITE_HTML), /publicly reachable/);
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(
+    () => analyzeSavedPublicPage("https://example.org/", SITE_HTML, { signal: controller.signal }),
+    /cancelled/,
+  );
 });
 
 test("private, reserved, encoded loopback, unusual ports and credential URLs are rejected before any request", async () => {
@@ -258,4 +323,37 @@ test("local service enforces origin, host, request format and single-job concurr
   assert.equal((await localRequest(port)).status, 429);
   release();
   assert.deepEqual(await first, { status: 200, body: { result: "collected" } });
+});
+
+test("local service reports upstream denial as collection failure and imports source without calling the website", async (t) => {
+  let liveCalls = 0;
+  const server = createAnalyzerServer({
+    analyze: async (url) => {
+      liveCalls++;
+      throw new PublicResourceError(url, 403);
+    },
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const port = server.address().port;
+  const denied = await localRequest(port);
+  assert.equal(denied.status, 422);
+  assert.equal(denied.body.code, "PUBLIC_ACCESS_DENIED");
+  assert.equal(denied.body.resource_url, "https://example.org/");
+  assert.equal(denied.body.upstream_status, 403);
+  const source = `${SITE_HTML}<!--${"é".repeat(10000)}-->`;
+  const imported = await localRequest(port, {
+    body: JSON.stringify({ url: "https://example.org/", source_html: source }),
+  });
+  assert.equal(imported.status, 200);
+  assert.equal(imported.body.collection_mode, "provided-html-css");
+  assert.equal(imported.body.pages[0].title, "Fixture Store");
+  assert.equal(imported.body.evidence[0].status, null);
+  assert.equal(imported.body.evidence[0].sha256, createHash("sha256").update(source).digest("hex"));
+  assert.equal(liveCalls, 1);
+  const invalid = await localRequest(port, { body: JSON.stringify({ url: "https://example.org/", source_html: 42 }) });
+  assert.equal(invalid.status, 422);
 });

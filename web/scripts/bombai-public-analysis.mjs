@@ -141,7 +141,11 @@ export function extractPublicPage(html, url, evidenceId) {
       );
     if (a.style && inlineStyles.length < 40) inlineStyles.push(`${selectorFor(node)} { ${a.style.slice(0, 2000)} }`);
   });
-  if (/^(just a moment|access denied|attention required|verify (you|your)|captcha|checking your browser)/i.test(title))
+  if (
+    /^(?:(?:error\s*)?(?:401|403|429|503)\b|forbidden\b|just a moment|access denied|attention required|verify (you|your)|captcha|checking your browser)/i.test(
+      title,
+    )
+  )
     throw new Error("The site serves an access or bot challenge; public analysis stopped without bypassing it.");
   const components = Object.entries(counts)
     .filter(([tag]) =>
@@ -266,6 +270,7 @@ export async function analyzePublicWebsite(
     fetchResource = fetchPublicResource,
     signal = AbortSignal.timeout(45000),
     pause = () => new Promise((resolve) => setTimeout(resolve, 200)),
+    followLinks = true,
   } = {},
 ) {
   const target = publicURL(targetInput).href;
@@ -351,6 +356,10 @@ export async function analyzePublicWebsite(
         report.skipped_routes.push(link.url);
         continue;
       }
+      if (!followLinks) {
+        report.skipped_routes.push(link.url);
+        continue;
+      }
       if (
         /\/(?:logout|signout|delete|remove|unsubscribe|checkout|cart\/add)(?:\/|$)/i.test(new URL(link.url).pathname)
       ) {
@@ -368,7 +377,7 @@ export async function analyzePublicWebsite(
     throw new Error(
       "The public HTML contains insufficient structure. A browser-enabled collection or supplied screenshots/source is needed; no generic reconstruction prompt was generated.",
     );
-  for (const url of [...stylesheets].slice(0, 4)) {
+  for (const url of followLinks ? [...stylesheets].slice(0, 4) : []) {
     try {
       const resource = await fetchResource(url, { kind: "css", origin, signal });
       const id = `css-${report.evidence.filter((e) => e.id.startsWith("css-")).length + 1}`;
@@ -395,6 +404,31 @@ export async function analyzePublicWebsite(
   );
   report.gaps.push(
     "Reference URL queries/fragments were removed. Parameterized links, CSS imports and script-loaded styles were not followed; CSS rule samples are bounded and are not computed styles.",
+  );
+  return report;
+}
+
+/** Parse supplied public page source without making any outbound requests. */
+export async function analyzeSavedPublicPage(targetInput, html, { signal } = {}) {
+  if (typeof html !== "string" || !html.trim() || Buffer.byteLength(html, "utf8") > 2_000_000)
+    throw new Error("Choose a nonempty HTML file no larger than 2 MB.");
+  if (signal?.aborted) throw new Error("Saved-page analysis was cancelled.");
+  const target = publicURL(targetInput).href;
+  const report = await analyzePublicWebsite(target, {
+    signal,
+    followLinks: false,
+    pause: async () => undefined,
+    fetchResource: async (url) => {
+      // Even if collection changes later, imported source can never trigger a fetch.
+      if (url !== target) throw new Error("Only the supplied HTML page is available.");
+      return { url: target, status: null, contentType: "text/html", body: html };
+    },
+  });
+  report.collection_mode = "provided-html-css";
+  for (const evidence of report.evidence) evidence.acquisition = "operator-provided";
+  report.gaps.unshift(
+    "This snapshot was imported from operator-provided HTML. Its URL is an operator attribution, not an independently verified live response. HTTP status is unknown; no website requests were made during import.",
+    "Only this saved page and its inline styles were parsed. Linked pages, external CSS, images, scripts and local saved-page asset folders were not opened or fetched.",
   );
   return report;
 }

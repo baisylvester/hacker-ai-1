@@ -1,9 +1,12 @@
-import { analyzePublicWebsite } from "./bombai-public-analysis.mjs";
+import { analyzePublicWebsite, analyzeSavedPublicPage } from "./bombai-public-analysis.mjs";
+import { PublicResourceError } from "./bombai-public-fetch.mjs";
 import http from "node:http";
+import { StringDecoder } from "node:string_decoder";
 import { pathToFileURL } from "node:url";
 
 export function createAnalyzerServer({
   analyze = analyzePublicWebsite,
+  analyzeSaved = analyzeSavedPublicPage,
   allowedOrigins = ["http://127.0.0.1:3187", "http://localhost:3187"],
 } = {}) {
   let busy = false;
@@ -57,32 +60,44 @@ export function createAnalyzerServer({
     try {
       let raw = "";
       let size = 0;
+      const decoder = new StringDecoder("utf8");
       for await (const chunk of req) {
         size += chunk.length;
-        if (size > 12000) {
+        if (size > 4_000_000) {
           send(413, { error: "Analysis request is too large." });
           return;
         }
-        raw += chunk.toString("utf8");
+        raw += decoder.write(chunk);
       }
+      raw += decoder.end();
       let input;
       try {
         input = JSON.parse(raw);
       } catch {
-        send(400, { error: "Invalid analysis request JSON." });
+        send(size > 12000 ? 413 : 400, { error: "Invalid or oversized analysis request JSON." });
         return;
       }
       if (!input || typeof input.url !== "string" || input.url.length > 4096) {
         send(400, { error: "A public website URL is required." });
         return;
       }
+      if (input.source_html === undefined && size > 12000) {
+        send(413, { error: "Analysis request is too large." });
+        return;
+      }
       // Never forward inbound Authorization, cookies or arbitrary headers to the target.
-      const analysis = await analyze(input.url, { signal: controller.signal });
+      const analysis =
+        input.source_html === undefined
+          ? await analyze(input.url, { signal: controller.signal })
+          : await analyzeSaved(input.url, input.source_html, { signal: controller.signal });
       send(200, analysis);
     } catch (error) {
       send(422, {
         error:
           error instanceof Error ? error.message : "Public collection failed. No reconstruction prompt was generated.",
+        ...(error instanceof PublicResourceError
+          ? { code: error.code, resource_url: error.resourceURL, upstream_status: error.upstreamStatus }
+          : {}),
       });
     } finally {
       busy = false;
