@@ -65,6 +65,13 @@ must explicitly proxy `/api/bombai/public-analysis` to this service and configur
 their permitted origin; the embedded Go server does not implement this Node route.
 Do not expose the collector directly as an unrestricted public proxy.
 
+### Run the engine on a local WhiteRabbitNeo model
+
+To drive tasks with the WhiteRabbitNeo cybersecurity model served locally through
+an Ollama sidecar instead of a cloud provider, see
+[WhiteRabbitNeo (local Ollama)](whiterabbitneo.md). It adds no provider code: the
+model is registered as an ordinary `ollama`-format LLM profile.
+
 ### Collect blueprint evidence with observation tasks
 
 1. Deploy with the existing ARTEX installation instructions. Configure an LLM
