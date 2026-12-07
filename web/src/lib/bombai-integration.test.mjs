@@ -25,3 +25,32 @@ test("launcher, existing task API and workspace review round-trip in the synthet
   assert.equal(review.blueprint.sections.data[0].confidence, "inferred");
   assert.equal(review.blueprint.sections.deployment[0].confidence, "unknown");
 });
+
+test("deleting a Blueprint task removes only that task and applies optional file cleanup", async () => {
+  const first = await api.createTask(createBlueprintTask("https://example.test/", "Delete fixture", ""));
+  const survivor = await api.createTask(createBlueprintTask("https://example.test/", "Keep fixture", ""));
+  const before = (await api.tasks()).tasks.map((task) => task.id).sort();
+  const options = {
+    delete_assets: false,
+    delete_traffic: false,
+    delete_files: false,
+    delete_findings: false,
+    delete_llm_records: false,
+  };
+  const result = await api.deleteTask(first.id, options);
+  assert.equal(result.deleted, first.id);
+  assert.equal(result.files_deleted, false);
+  assert.equal(result.assets_deleted, 0);
+  assert.equal(result.traffic_deleted, 0);
+  assert.equal(result.findings_deleted, 0);
+  assert.equal(result.llm_records_deleted, 0);
+  assert.deepEqual(
+    (await api.tasks()).tasks.map((task) => task.id).sort(),
+    before.filter((id) => id !== first.id),
+  );
+  const review = await loadBlueprintArtifacts(api, survivor.id, "https://example.test/");
+  assert.equal(review.blueprint.task_id, survivor.id);
+  const cleanup = await api.deleteTask(survivor.id, { ...options, delete_files: true });
+  assert.equal(cleanup.files_deleted, true);
+  assert.ok(!(await api.tasks()).tasks.some((task) => task.id === survivor.id));
+});

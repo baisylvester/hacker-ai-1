@@ -4,9 +4,19 @@ import { useEffect, useRef, useState } from "react";
 
 import Link from "next/link";
 
-import { ArrowRight, Copy, Download, Layers3, RefreshCw, ScanLine } from "lucide-react";
+import { ArrowRight, Copy, Download, Layers3, RefreshCw, ScanLine, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -83,6 +93,11 @@ export default function BlueprintsPage() {
   const [creating, setCreating] = useState(false);
   const creatingRef = useRef(false);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
+  const [deleteFiles, setDeleteFiles] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const deletingRef = useRef(false);
+  const [deleteError, setDeleteError] = useState("");
   const [taskId, setTaskId] = useQueryState("task", "");
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState("");
@@ -239,6 +254,43 @@ export default function BlueprintsPage() {
     } finally {
       creatingRef.current = false;
       setCreating(false);
+    }
+  }
+
+  async function deleteBlueprintTask() {
+    if (!deleteTarget || deletingRef.current) return;
+    const id = deleteTarget.id;
+    deletingRef.current = true;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      const result = await api.deleteTask(id, {
+        delete_assets: false,
+        delete_traffic: false,
+        delete_files: deleteFiles,
+        delete_findings: false,
+        delete_llm_records: false,
+      });
+      setTasks((items) => items.filter((item) => item.id !== id));
+      // Read the current URL selection when deletion finishes, so a newer
+      // selection is preserved if navigation occurred while the request ran.
+      setTaskId((current) => (current === id ? "" : current));
+      setDeleteTarget(null);
+      if (result.cleanup_warning) {
+        toast.warning(
+          t("{summary}; some external data cleanup did not finish: {warning}", {
+            summary: t("Task deleted"),
+            warning: result.cleanup_warning,
+          }),
+        );
+      } else {
+        toast.success(t("Task deleted"));
+      }
+    } catch (err) {
+      setDeleteError(t("Delete failed: {error}", { error: err instanceof Error ? err.message : t("Unknown error") }));
+    } finally {
+      deletingRef.current = false;
+      setDeleting(false);
     }
   }
 
@@ -421,18 +473,38 @@ export default function BlueprintsPage() {
                 <p className="text-muted-foreground text-sm">{t("No blueprint tasks yet.")}</p>
               )}
               {tasks.map((task) => (
-                <button
+                <div
                   key={task.id}
-                  type="button"
-                  aria-pressed={task.id === taskId}
-                  onClick={() => setTaskId(task.id)}
-                  className={`block w-full rounded-lg border p-3 text-left text-sm transition-colors hover:bg-muted ${task.id === taskId ? "border-orange-500 bg-orange-500/5" : "border-transparent"}`}
+                  className={`flex items-center gap-1 rounded-lg border ${task.id === taskId ? "border-orange-500 bg-orange-500/5" : "border-transparent"}`}
                 >
-                  <span className="block break-words font-medium">{task.name}</span>
-                  <span className="text-muted-foreground">
-                    #{task.id} · {task.id === taskId && taskStatus ? taskStatus : task.status}
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    aria-pressed={task.id === taskId}
+                    onClick={() => setTaskId(task.id)}
+                    className="min-w-0 flex-1 rounded-lg p-3 text-left text-sm transition-colors hover:bg-muted"
+                  >
+                    <span className="block break-words font-medium">{task.name}</span>
+                    <span className="text-muted-foreground">
+                      #{task.id} · {task.id === taskId && taskStatus ? taskStatus : task.status}
+                    </span>
+                  </button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="mr-1 shrink-0 text-destructive"
+                    aria-label={t("Delete task #{id}?", { id: task.id })}
+                    title={t("Delete task")}
+                    disabled={deleting}
+                    onClick={() => {
+                      setDeleteFiles(false);
+                      setDeleteError("");
+                      setDeleteTarget(task);
+                    }}
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                </div>
               ))}
             </CardContent>
           </Card>
@@ -785,6 +857,55 @@ export default function BlueprintsPage() {
           )}
         </div>
       </div>
+      <AlertDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !deletingRef.current) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("Delete task #{id}?", { id: deleteTarget?.id ?? "" })}</AlertDialogTitle>
+            <AlertDialogDescription className="break-words">
+              {deleteTarget?.name}{" "}
+              {t("This task will be permanently deleted together with its execution records and exploration graph.")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={deleteFiles}
+              disabled={deleting}
+              onChange={(e) => setDeleteFiles(e.target.checked)}
+            />
+            <span>
+              {t("Delete uploaded files, command output, and other artifacts in the task's working directory.")}
+            </span>
+          </label>
+          <p className="text-muted-foreground text-sm">
+            {t("Related assets, traffic, findings and LLM records will be preserved.")}
+          </p>
+          {deleteError && (
+            <p role="alert" className="break-words text-destructive text-sm">
+              {deleteError}
+            </p>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>{t("Cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={deleting}
+              onClick={(event) => {
+                event.preventDefault();
+                void deleteBlueprintTask();
+              }}
+            >
+              {deleting ? t("Deleting") : t("Delete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

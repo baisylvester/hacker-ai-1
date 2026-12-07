@@ -87,6 +87,12 @@ Do not expose the collector directly as an unrestricted public proxy.
    open question. Confirm review to enable JSON, Markdown, Mermaid and independent
    implementation-brief downloads. Refreshing invalidates that confirmation.
 
+Use the trash button beside a Blueprint task to delete it. The confirmation shows
+the task name and ID; deleting also removes its execution records and exploration
+graph. Task files can optionally be deleted. Related assets, traffic, findings and
+LLM records are retained. A successful deletion removes the row and clears its
+selected details; failures remain visible in the dialog for retry.
+
 ## What ships
 
 - Product branding, a live public HTML/CSS collector, site-specific reconstruction

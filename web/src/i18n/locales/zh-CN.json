@@ -2903,5 +2903,7 @@
   "Saved HTML file (maximum 2 MB)": "Saved HTML file (maximum 2 MB)",
   "Import page and generate prompt": "Import page and generate prompt",
   "Imported HTML; website response not verified": "Imported HTML; website response not verified",
-  "Saved-page mode parses only the supplied HTML and inline CSS. It makes no website requests and labels the source as operator-provided.": "Saved-page mode parses only the supplied HTML and inline CSS. It makes no website requests and labels the source as operator-provided."
+  "Saved-page mode parses only the supplied HTML and inline CSS. It makes no website requests and labels the source as operator-provided.": "Saved-page mode parses only the supplied HTML and inline CSS. It makes no website requests and labels the source as operator-provided.",
+  "Related assets, traffic, findings and LLM records will be preserved.": "相关资产、流量、发现和 LLM 记录将被保留。",
+  "Unknown error": "未知错误"
 }
