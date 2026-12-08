@@ -1,5 +1,6 @@
 import { analyzePublicWebsite, analyzeSavedPublicPage } from "./bombai-public-analysis.mjs";
-import { PublicResourceError } from "./bombai-public-fetch.mjs";
+import { PublicNetworkError, PublicResourceError } from "./bombai-public-fetch.mjs";
+import { RECONSTRUCTION_MODEL, ReconstructionError, reconstructWebsite } from "./bombai-reconstruction.mjs";
 import http from "node:http";
 import { StringDecoder } from "node:string_decoder";
 import { pathToFileURL } from "node:url";
@@ -7,6 +8,7 @@ import { pathToFileURL } from "node:url";
 export function createAnalyzerServer({
   analyze = analyzePublicWebsite,
   analyzeSaved = analyzeSavedPublicPage,
+  reconstruct = reconstructWebsite,
   allowedOrigins = ["http://127.0.0.1:3187", "http://localhost:3187"],
 } = {}) {
   let busy = false;
@@ -32,7 +34,7 @@ export function createAnalyzerServer({
       return;
     }
     if (req.url === "/health" && req.method === "GET") {
-      send(200, { ok: true, mode: "live-public-html-css", busy });
+      send(200, { ok: true, mode: "live-public-html-css", reconstruction_model: RECONSTRUCTION_MODEL, busy });
       return;
     }
     if (req.url !== "/api/bombai/public-analysis" || req.method !== "POST") {
@@ -52,7 +54,7 @@ export function createAnalyzerServer({
       return;
     }
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 45000);
+    const timer = setTimeout(() => controller.abort(), 240000);
     res.on("close", () => {
       if (!res.writableEnded) controller.abort();
     });
@@ -85,19 +87,37 @@ export function createAnalyzerServer({
         send(413, { error: "Analysis request is too large." });
         return;
       }
+      if (
+        (input.reconstruct !== undefined && typeof input.reconstruct !== "boolean") ||
+        (input.project_name !== undefined &&
+          (typeof input.project_name !== "string" || input.project_name.length > 120)) ||
+        (input.brief !== undefined && (typeof input.brief !== "string" || input.brief.length > 8000))
+      ) {
+        send(400, { error: "Invalid reconstruction options." });
+        return;
+      }
       // Never forward inbound Authorization, cookies or arbitrary headers to the target.
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(45000)]);
       const analysis =
         input.source_html === undefined
-          ? await analyze(input.url, { signal: controller.signal })
-          : await analyzeSaved(input.url, input.source_html, { signal: controller.signal });
+          ? await analyze(input.url, { signal })
+          : await analyzeSaved(input.url, input.source_html, { signal });
+      if (input.reconstruct)
+        analysis.reconstruction = await reconstruct(analysis, {
+          name: input.project_name || "",
+          brief: input.brief || "",
+          signal: controller.signal,
+        });
       send(200, analysis);
     } catch (error) {
-      send(422, {
+      send(error instanceof PublicNetworkError || error instanceof ReconstructionError ? 503 : 422, {
         error:
           error instanceof Error ? error.message : "Public collection failed. No reconstruction prompt was generated.",
-        ...(error instanceof PublicResourceError
-          ? { code: error.code, resource_url: error.resourceURL, upstream_status: error.upstreamStatus }
+        ...(error instanceof PublicNetworkError || error instanceof PublicResourceError
+          ? { code: error.code, resource_url: error.resourceURL }
           : {}),
+        ...(error instanceof PublicResourceError ? { upstream_status: error.upstreamStatus } : {}),
+        ...(error instanceof ReconstructionError ? { code: error.code } : {}),
       });
     } finally {
       busy = false;

@@ -11,6 +11,45 @@ No new provider code is involved: WhiteRabbitNeo is served over Ollama's
 OpenAI-compatible API, and ARTEX already speaks the `ollama` format. "Integrating"
 it is deploying the model and registering an LLM profile.
 
+### BombAI task-compatible local profile
+
+The published V3-7B artifact is an approximately 15 GB F16 model. Downloading it
+does not by itself verify autonomous-task compatibility. The original embedded
+chat template produced fenced JSON instead of structured function calls in a
+local check. BombAI supplies [WhiteRabbitNeo.Modelfile](WhiteRabbitNeo.Modelfile)
+with Qwen2.5 message roles and JSON function-call framing, plus scope/evidence
+instructions. The underlying WhiteRabbitNeo weights are unchanged. The template
+is adapted from [the official Qwen2.5 template](https://ollama.com/library/qwen2.5:7b);
+the original is retained as `qwen25-tools.template` and the adaptation as
+`whiterabbitneo-tools.template`.
+
+After pulling the published model, create the local task profile:
+
+```sh
+ollama create bombai-whiterabbitneo-v3-7b:tools -f docs/bombai/WhiteRabbitNeo.Modelfile
+```
+
+Select `bombai-whiterabbitneo-v3-7b:tools` in the BombAI LLM profile, set the
+context window to **32 K**, and verify a tool call plus its returned result.
+For the Compose overlay, explicitly set
+`ARTEX_LLM_MODEL=bombai-whiterabbitneo-v3-7b:tools` in `.env`, and create this
+derived model inside the sidecar as well. A model installed in Windows Ollama is
+not automatically available inside a Docker Ollama container.
+
+On Windows, combine the Desktop overlay with `docker-compose.bombai-local.yml`
+for the GPU and shared named task-workspace volume. That local overlay expects
+the Compose project name `bombai`:
+
+```sh
+docker compose --project-name bombai -f docker-compose.yml -f docker-compose.desktop.yml -f docker-compose.ollama.yml -f docker-compose.bombai-local.yml config --quiet
+```
+
+The local overlay keeps the model service private to Docker and keeps agent
+isolation enabled. No targets are contacted by installation or the synthetic
+function-call check. A successful small model check is not proof of reliability
+across long planner/worker tasks; verify a controlled local observation task
+after completing the backend's initial admin setup.
+
 > Authorized use only. The model does not change the platform's rules — tasks
 > still run inside scope gates, target gates, approval prompts and the sandbox.
 > Only point it at hosts you are authorized to test.

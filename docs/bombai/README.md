@@ -5,11 +5,30 @@ into evidence-backed architecture and independent implementation specifications.
 
 ## Use
 
+Installation: [local and cloud deployment manual](deployment.md).
+
 ### Analyze a public website and generate its reconstruction prompt
+
+The Blueprint screen collects public HTML/CSS, then asks the locally installed
+`bombai-whiterabbitneo-v3-7b:tools` model to interpret a bounded snapshot. It displays
+page purposes, reusable components, design recommendations, proposed replacement
+backend choices, implementation steps and unknowns. The downloadable recreation
+prompt includes both that analysis and the full collected snapshot. Model output
+is interpretation; private server architecture remains unknown.
+
+The analyzer calls local Ollama on port 11434 (optionally configured through
+`BOMBAI_OLLAMA_URL`). The model receives no tools, credentials or network access.
+Its result must cover every collected route and cite existing evidence IDs.
+Unavailable models and invalid results produce visible errors. Allow up to 45
+seconds for collection and 180 seconds for model analysis. Restart BombAI after
+updating the analyzer. Complete initial administrator setup when using the real
+backend. Direct collection clients may omit `reconstruct`; the Blueprint screen
+requests model analysis automatically.
 
 From `web/`, run `npm ci` and `npm run dev:bombai`. This starts the UI on
 `http://127.0.0.1:3187/function/blueprints` and the live public collector on
-`127.0.0.1:3190`. The collector does not need Docker, PostgreSQL or an LLM.
+`127.0.0.1:3190`. HTML/CSS collection alone does not need Docker or PostgreSQL;
+the Blueprint screen also requires local WhiteRabbitNeo to generate its plan.
 The separate ARTEX task screens use synthetic demo data unless
 `NEXT_PUBLIC_MOCK=0` is supplied with a configured ARTEX backend.
 
@@ -25,6 +44,28 @@ and collection gaps into a ready-to-use coding-agent prompt. It does not hand of
 the entire discovery step to the next agent. Copy/download the prompt or download
 the raw collected-details JSON. Editing inputs invalidates the old output.
 
+Each successful analysis also displays a website architecture graphic beside the
+prompt. It connects the website to the collected pages and their semantic
+components, navigation, forms, images, stylesheet and script reference counts.
+The graphic explicitly labels private APIs, authentication internals, databases
+and deployment as unknown. Saved-page imports retain their unverified URL
+attribution. Use **Download architecture SVG** for a standalone scalable graphic;
+it includes no external resources or executable website content.
+
+Successful analyses also show a **Referenced endpoints** table of page URLs,
+navigation links, form actions, scripts, stylesheets and images found in the
+snapshot. Each row records source IDs, origin relationship, declared form methods
+and collection status. A reference is not proof that an endpoint exists, accepts
+that method, or has a vulnerability. Reference-only URLs receive no extra requests.
+The table/export is capped at 200 distinct URLs with total/omitted counts.
+
+The **Security improvement prompt** embeds this inventory, evidence and passive
+HTML observations, such as HTTP asset/form references or a GET form containing a
+password field. It provides a defensive implementation/review plan for supplied,
+authorized code and local/staging validation. Headers, cookies, authorization,
+CORS and other uninspected controls remain verification tasks. Copy/download the
+prompt or export the endpoint JSON; neither performs a penetration test.
+
 This mode never executes the target's JavaScript, submits forms, fetches private
 source, or retrieves API response schemas. CSS is declared, not computed, and rule
 samples are bounded. Screenshots, authenticated workflows and private backend
@@ -32,6 +73,14 @@ topology remain unknown. Access challenges and pages with no useful HTML structu
 fail explicitly; there is no generic or demo-results fallback for this action.
 
 #### Recover from HTTP 403 or another access denial
+
+A local `EACCES`/`EPERM` connection failure means the collector's process lacks
+network permission; the website has not returned an HTTP denial. Grant the
+launching environment network access, stop the existing BombAI launcher, and
+restart `npm run dev:bombai` from that environment. Granting access to a new
+terminal does not change an already-running collector's process permissions.
+BombAI reports these failures as `LOCAL_NETWORK_ACCESS_DENIED` (HTTP 503) and
+shows restart guidance rather than suggesting saved HTML as the fix.
 
 An HTTP 403 is a refusal from the target website, not a BombAI login error. BombAI
 shows the exact failing URL and keeps a recovery message visible. It does not retry

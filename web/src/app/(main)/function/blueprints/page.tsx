@@ -7,6 +7,9 @@ import Link from "next/link";
 import { ArrowRight, Copy, Download, Layers3, RefreshCw, ScanLine, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
+import { PublicSiteArchitecture } from "@/components/bombai/public-site-architecture";
+import { PublicSiteReconstruction } from "@/components/bombai/public-site-reconstruction";
+import { PublicSiteSecurity } from "@/components/bombai/public-site-security";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,7 +27,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useQueryState } from "@/hooks/use-query-state";
 import { t } from "@/i18n";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import {
   BLUEPRINT_SECTIONS,
   type BlueprintSection,
@@ -74,7 +77,11 @@ export default function BlueprintsPage() {
   const [analyzing, setAnalyzing] = useState(false);
   const [useSavedPage, setUseSavedPage] = useState(false);
   const [savedPage, setSavedPage] = useState<File | null>(null);
-  const [analysisFailure, setAnalysisFailure] = useState<{ inputs: string; message: string } | null>(null);
+  const [analysisFailure, setAnalysisFailure] = useState<{
+    inputs: string;
+    message: string;
+    allowSavedPageRecovery: boolean;
+  } | null>(null);
   const analysisController = useRef<AbortController | null>(null);
   const analysisSequence = useRef(0);
   const promptRef = useRef<HTMLTextAreaElement>(null);
@@ -89,6 +96,7 @@ export default function BlueprintsPage() {
   ]);
   const currentPrompt = generatedPrompt?.inputs === promptInputs ? generatedPrompt.text : "";
   const currentFailure = analysisFailure?.inputs === promptInputs ? analysisFailure.message : "";
+  const allowSavedPageRecovery = !!currentFailure && !!analysisFailure?.allowSavedPageRecovery;
   const [authorized, setAuthorized] = useState(false);
   const [creating, setCreating] = useState(false);
   const creatingRef = useRef(false);
@@ -211,7 +219,9 @@ export default function BlueprintsPage() {
         sourceHtml = await savedPage.text();
         if (sequence !== analysisSequence.current || controller.signal.aborted) return;
       }
-      const collected = await api.analyzePublicSite(normalized, controller.signal, sourceHtml);
+      const collected = await api.analyzePublicSite(normalized, controller.signal, sourceHtml, { name, brief });
+      if (!collected.reconstruction)
+        throw new Error(t("WhiteRabbitNeo reconstruction is missing. Restart BombAI to load the updated analyzer."));
       const text = generateSiteRebuildPrompt(normalized, name, brief, collected);
       if (sequence !== analysisSequence.current) return;
       setAnalysis(collected);
@@ -220,7 +230,11 @@ export default function BlueprintsPage() {
       if (sequence !== analysisSequence.current || controller.signal.aborted) return;
       setGeneratedPrompt(null);
       const message = err instanceof Error ? err.message : t("Could not generate prompt.");
-      setAnalysisFailure({ inputs: promptInputs, message });
+      setAnalysisFailure({
+        inputs: promptInputs,
+        message,
+        allowSavedPageRecovery: !(err instanceof ApiError && err.status === 503),
+      });
       toast.error(message);
     } finally {
       if (sequence === analysisSequence.current) setAnalyzing(false);
@@ -371,12 +385,16 @@ export default function BlueprintsPage() {
                 {currentFailure && (
                   <div role="alert" className="space-y-2 rounded-lg border border-destructive/30 p-3 text-sm">
                     <p className="break-words text-destructive">{currentFailure}</p>
-                    <p>
-                      {t("If this public page opens in your browser, save it as HTML and import it below to continue.")}
-                    </p>
+                    {allowSavedPageRecovery && (
+                      <p>
+                        {t(
+                          "If this public page opens in your browser, save it as HTML and import it below to continue.",
+                        )}
+                      </p>
+                    )}
                   </div>
                 )}
-                <details open={useSavedPage || !!currentFailure} className="rounded-lg border p-3">
+                <details open={useSavedPage || allowSavedPageRecovery} className="rounded-lg border p-3">
                   <summary className="cursor-pointer font-medium text-sm">{t("Use a saved public page")}</summary>
                   <div className="mt-3 space-y-3">
                     <p className="text-muted-foreground text-sm">
@@ -515,7 +533,11 @@ export default function BlueprintsPage() {
             <Card>
               <CardContent className="space-y-2 py-8" role="status">
                 <RefreshCw className="size-5 animate-spin" />
-                <p>{t("Reading public HTML and styles. The prompt will appear after actual details are collected.")}</p>
+                <p>
+                  {t(
+                    "Collecting public pages and styles, then asking WhiteRabbitNeo to prepare the reconstruction plan. This may take a few minutes.",
+                  )}
+                </p>
                 <Button
                   type="button"
                   variant="outline"
@@ -530,6 +552,10 @@ export default function BlueprintsPage() {
               </CardContent>
             </Card>
           )}
+          {currentPrompt && analysis?.reconstruction && (
+            <PublicSiteReconstruction reconstruction={analysis.reconstruction} />
+          )}
+          {currentPrompt && analysis && <PublicSiteArchitecture analysis={analysis} />}
           {currentPrompt && (
             <Card>
               <CardHeader>
@@ -609,6 +635,7 @@ export default function BlueprintsPage() {
               </CardContent>
             </Card>
           )}
+          {currentPrompt && analysis && <PublicSiteSecurity analysis={analysis} />}
           {!taskId && !currentPrompt && (
             <Card>
               <CardContent className="flex min-h-64 flex-col items-center justify-center gap-3 text-center">

@@ -9,6 +9,7 @@ import {
   canonicalRedirectAllowed,
   fetchPublicResource,
   isPublicIPv4,
+  PublicNetworkError,
   PublicResourceError,
   publicURL,
   resolvePublicIPv4,
@@ -109,6 +110,55 @@ test("a denied public request names the failing URL and offers saved-page recove
     },
   );
   assert.equal(requests, 1);
+});
+
+test("local network permission failures are distinguished from website denials without retrying", async () => {
+  for (const code of ["EACCES", "EPERM"]) {
+    let requests = 0;
+    const cause = Object.assign(new Error(`connect ${code}`), { code });
+    await assert.rejects(
+      () =>
+        fetchPublicResource("https://example.org/", {
+          resolver: async () => [{ address: "93.184.216.34", family: 4 }],
+          requestResource: async () => {
+            requests++;
+            throw cause;
+          },
+        }),
+      (error) => {
+        assert.ok(error instanceof PublicNetworkError);
+        assert.equal(error.code, "LOCAL_NETWORK_ACCESS_DENIED");
+        assert.equal(error.resourceURL, "https://example.org/");
+        assert.equal(error.cause, cause);
+        assert.match(error.message, /Restart BombAI/);
+        assert.ok(!error.message.includes("save it as HTML"));
+        return true;
+      },
+    );
+    assert.equal(requests, 1);
+  }
+});
+
+test("local service returns a service error for network permissions and remains available for retry", async (t) => {
+  let calls = 0;
+  const server = createAnalyzerServer({
+    analyze: async (url) => {
+      if (++calls === 1) throw new PublicNetworkError(url, new Error("connect EACCES"));
+      return { result: "collected" };
+    },
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const port = server.address().port;
+  const failed = await localRequest(port);
+  assert.equal(failed.status, 503);
+  assert.equal(failed.body.code, "LOCAL_NETWORK_ACCESS_DENIED");
+  assert.equal(failed.body.resource_url, "https://example.org/");
+  assert.ok(!("upstream_status" in failed.body));
+  assert.deepEqual(await localRequest(port), { status: 200, body: { result: "collected" } });
 });
 
 test("saved public HTML produces real structure and inline CSS with explicit imported-source provenance", async () => {

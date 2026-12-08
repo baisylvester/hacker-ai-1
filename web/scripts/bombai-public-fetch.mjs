@@ -92,6 +92,18 @@ export class PublicResourceError extends Error {
   }
 }
 
+export class PublicNetworkError extends Error {
+  constructor(url, cause) {
+    super(
+      "BombAI's local collector does not have permission to connect to the internet. Restart BombAI from a terminal with network access, or grant network access and restart the collector. The website did not return an HTTP denial.",
+      { cause },
+    );
+    this.name = "PublicNetworkError";
+    this.code = "LOCAL_NETWORK_ACCESS_DENIED";
+    this.resourceURL = url;
+  }
+}
+
 export async function fetchPublicResource(
   input,
   {
@@ -121,7 +133,13 @@ export async function fetchPublicResource(
     } finally {
       lookupSignal.removeEventListener("abort", onAbort);
     }
-    const result = await requestResource(current, address, { kind, signal });
+    let result;
+    try {
+      result = await requestResource(current, address, { kind, signal });
+    } catch (error) {
+      if (["EACCES", "EPERM"].includes(error?.code)) throw new PublicNetworkError(current.href, error);
+      throw error;
+    }
     if ([301, 302, 303, 307, 308].includes(result.status)) {
       if (!result.location) throw new Error("The website returned a redirect without a location.");
       const next = publicURL(new URL(result.location, current).href);

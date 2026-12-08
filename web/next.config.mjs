@@ -26,6 +26,8 @@ const nextConfig = {
         trailingSlash: true,
       }
     : {
+        // Local model analysis can outlast the default development proxy timeout.
+        experimental: { proxyTimeout: 240000 },
         ...(isMock ? { images: { unoptimized: true } } : {}),
         // Dev: reverse-proxy /api/* to the Go backend (default :8787, override with AUTOPENTEST_API).
         async rewrites() {

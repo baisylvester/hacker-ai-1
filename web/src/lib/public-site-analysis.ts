@@ -1,3 +1,20 @@
+import { assertReconstructionPlan } from "./reconstruction-contract.mjs";
+
+export interface SiteReconstruction {
+  model: string;
+  generated_at: string;
+  input_sha256: string;
+  input_scope: "bounded-public-snapshot";
+  plan: {
+    summary: string;
+    pages: { route: string; purpose: string; components: string[]; evidence_ids: string[] }[];
+    design_notes: { recommendation: string; evidence_ids: string[] }[];
+    proposed_backend: string;
+    implementation_steps: string[];
+    unknowns: string[];
+  };
+}
+
 export interface PublicPage {
   evidence_id: string;
   url: string;
@@ -44,6 +61,7 @@ export interface PublicSiteAnalysis {
   }[];
   gaps: string[];
   skipped_routes: string[];
+  reconstruction?: SiteReconstruction;
 }
 
 export function assertPublicAnalysis(value: unknown, target: string): asserts value is PublicSiteAnalysis {
@@ -112,5 +130,15 @@ export function assertPublicAnalysis(value: unknown, target: string): asserts va
     )
       throw new Error("A collected page is missing its source record.");
   }
-  if (JSON.stringify(report).length > 500000) throw new Error("Collected details exceed the prompt size limit.");
+  if (report.reconstruction) {
+    if (
+      report.reconstruction.model !== "bombai-whiterabbitneo-v3-7b:tools" ||
+      report.reconstruction.input_scope !== "bounded-public-snapshot" ||
+      !/^[a-f0-9]{64}$/.test(report.reconstruction.input_sha256) ||
+      !Number.isFinite(Date.parse(report.reconstruction.generated_at))
+    )
+      throw new Error("Invalid WhiteRabbitNeo reconstruction metadata.");
+    assertReconstructionPlan(report.reconstruction.plan, report);
+  }
+  if (JSON.stringify(report).length > 530000) throw new Error("Collected details exceed the prompt size limit.");
 }

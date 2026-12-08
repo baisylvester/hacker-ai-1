@@ -310,19 +310,29 @@ export const api = {
     post<{ ok: boolean }>("/auth/change-password", { old_password: oldPassword, new_password: newPassword }),
 
   // This collector is always live, including when unrelated ARTEX screens use mocks.
-  analyzePublicSite: async (url: string, signal?: AbortSignal, sourceHtml?: string): Promise<PublicSiteAnalysis> => {
+  analyzePublicSite: async (
+    url: string,
+    signal?: AbortSignal,
+    sourceHtml?: string,
+    rebuild?: { name: string; brief: string },
+  ): Promise<PublicSiteAnalysis> => {
     const response = await apiFetch("/bombai/public-analysis", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url, ...(sourceHtml === undefined ? {} : { source_html: sourceHtml }) }),
+      body: JSON.stringify({
+        url,
+        ...(sourceHtml === undefined ? {} : { source_html: sourceHtml }),
+        ...(rebuild ? { reconstruct: true, project_name: rebuild.name, brief: rebuild.brief } : {}),
+      }),
       signal,
     });
     if (!response.ok)
-      throw new Error(
+      throw new ApiError(
         await errorMessage(
           response,
           "Public analyzer unavailable. Start BombAI with npm run dev:bombai and try again.",
         ),
+        response.status,
       );
     return response.json() as Promise<PublicSiteAnalysis>;
   },

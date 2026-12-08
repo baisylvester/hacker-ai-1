@@ -13,6 +13,8 @@ import {
   reconstructionBrief,
 } from "./bombai.ts";
 import { loadBlueprintArtifacts } from "./bombai-artifacts.ts";
+import { publicSiteArchitectureSVG } from "./public-site-architecture.ts";
+import { generateSecurityImprovementPrompt, publicSiteSecurityReview } from "./public-site-security.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -25,6 +27,96 @@ const notFound = () => Object.assign(new Error("not found"), { status: 404 });
 const collected = await analyzePublicWebsite("https://example.org/", {
   fetchResource: fixtureResource,
   pause: async () => undefined,
+});
+
+test("endpoint inventory deduplicates public references, preserves form methods and never claims unvisited endpoints were tested", () => {
+  const review = publicSiteSecurityReview(collected);
+  const form = review.endpoints.find((entry) => entry.url === "https://example.org/api/search");
+  assert.deepEqual(form.declared_form_methods, ["POST"]);
+  assert.equal(form.retrieval, "reference only");
+  assert.equal(form.collected_status, null);
+  assert.equal(form.source_ids.length, 3);
+  assert.equal(review.endpoints.filter((entry) => entry.url === form.url).length, 1);
+  assert.equal(review.endpoints.find((entry) => entry.url.endsWith("/logout")).retrieval, "reference only");
+  assert.equal(review.endpoints.find((entry) => entry.url.endsWith("/app.css")).collected_status, 200);
+  assert.equal(review.endpoints.find((entry) => entry.url === "https://other.example.net/").relationship, "external");
+  assert.doesNotMatch(JSON.stringify(review), /DO_NOT_EXPORT/);
+  assert.equal(review.observations.length, 0);
+  assert.throws(() => publicSiteSecurityReview({ ...collected, evidence: [] }), /source record/);
+});
+
+test("security observations describe unsafe HTML declarations without asserting exploited or verified runtime behavior", async () => {
+  const saved = await analyzeSavedPublicPage(
+    "https://example.org/",
+    '<title>Test form</title><main><h1>Form</h1><form action="http://external.example.net/session" method="get"><input type="password" name="password" value="DO_NOT_EXPORT"><button>Sign in</button></form><script src="http://external.example.net/app.js"></script></main>',
+  );
+  const review = publicSiteSecurityReview(saved);
+  assert.equal(review.observations.length, 4);
+  assert.ok(review.observations.every((entry) => entry.source_ids.includes("page-1")));
+  assert.ok(review.endpoints.every((entry) => entry.collected_status === null && entry.retrieval !== "collected"));
+  const prompt = generateSecurityImprovementPrompt(saved);
+  assert.match(prompt, /Password field in a GET form declaration/);
+  assert.match(prompt, /Imported source has unverified URL attribution/);
+  assert.match(prompt, /not a confirmed vulnerability/);
+  assert.match(prompt, /not permission to test it/);
+  assert.match(prompt, /label them verification tasks, not confirmed defects/);
+  assert.match(prompt, /Content Security Policy/);
+  assert.doesNotMatch(prompt, /DO_NOT_EXPORT/);
+  const embedded = JSON.parse(prompt.match(/```json\n([\s\S]*?)\n```/)[1]);
+  assert.deepEqual(embedded, review);
+});
+
+test("security inventory excludes non-HTTP URLs and secrets, and discloses bounded output", () => {
+  const analysis = structuredClone(collected);
+  analysis.pages[0].navigation = [
+    { url: "javascript:alert(1)" },
+    { url: "https://user:password@example.org/secret" },
+    { url: "https://example.org/clean?token=DO_NOT_EXPORT#DO_NOT_EXPORT" },
+    ...Array.from({ length: 220 }, (_, index) => ({ url: `https://example.org/page-${index}` })),
+  ];
+  const review = publicSiteSecurityReview(analysis);
+  assert.equal(review.endpoints.length, 200);
+  assert.equal(review.total_referenced_endpoints - 200, review.omitted_endpoints);
+  assert.ok(review.omitted_endpoints > 0);
+  assert.ok(review.endpoints.some((entry) => entry.url === "https://example.org/clean"));
+  assert.doesNotMatch(JSON.stringify(review.endpoints), /javascript:|user:password|DO_NOT_EXPORT/);
+});
+
+test("architecture graphic maps collected pages to their interface inventories and keeps private internals unknown", () => {
+  const svg = publicSiteArchitectureSVG(collected);
+  for (const page of collected.pages) {
+    assert.ok(svg.includes(page.route));
+    assert.ok(svg.includes(page.title));
+    assert.ok(svg.includes(page.evidence_id));
+    assert.ok(svg.includes(`${page.forms.length} form definitions`));
+    assert.ok(svg.includes(`${page.navigation.length} navigation links`));
+  }
+  assert.match(svg, /HTTP 200/);
+  assert.match(svg, /Observed public source/);
+  assert.match(svg, /Links to collected routes/);
+  assert.match(svg, /UNKNOWN · Private backend architecture/);
+  assert.doesNotMatch(svg, /DO_NOT_EXPORT|PostgreSQL|MySQL|AWS/);
+  assert.throws(() => publicSiteArchitectureSVG({ ...collected, evidence: [] }), /source record/);
+});
+
+test("downloadable SVG escapes website text and contains no executable or external resources", () => {
+  const malicious = structuredClone(collected);
+  malicious.pages[0].title = '</text><script>alert("x")</script>';
+  malicious.pages[0].components[0].tag = '<image href="https://outside.invalid/x"/>';
+  const svg = publicSiteArchitectureSVG(malicious);
+  assert.match(svg, /&lt;\/text&gt;&lt;script&gt;/);
+  assert.doesNotMatch(svg, /<script|<image|<foreignObject|onload=|<a\s|<!DOCTYPE/i);
+  assert.ok(svg.includes('xmlns="http://www.w3.org/2000/svg"'));
+  assert.ok(svg.includes('viewBox="0 0 1200 882"'));
+});
+
+test("saved-page architecture graphic preserves imported-source attribution without invented HTTP success", async () => {
+  const analysis = await analyzeSavedPublicPage("https://example.org/", SITE_HTML);
+  const svg = publicSiteArchitectureSVG(analysis);
+  assert.match(svg, /Imported source/);
+  assert.match(svg, /URL attribution unverified/);
+  assert.match(svg, /imported HTML/);
+  assert.doesNotMatch(svg, /HTTP 200|Live collection|Observed public source/);
 });
 
 test("rebuild prompt embeds collected route structure, form definitions, CSS tokens and source records", () => {
