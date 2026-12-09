@@ -1,7 +1,14 @@
-import { assertHelpReply, HELP_GUIDES, selectHelpGuides, validateHelpInput } from "../src/lib/bombai-help.mjs";
-import { createAnalyzerServer } from "./bombai-analyzer-server.mjs";
+import {
+  assertHelpAction,
+  assertHelpReply,
+  HELP_GUIDES,
+  selectHelpGuides,
+  validateHelpInput,
+} from "../src/lib/bombai-help.mjs";
+import { applyAssistantAction, createAnalyzerServer } from "./bombai-analyzer-server.mjs";
 import { assistUser } from "./bombai-assistant.mjs";
 import { LOCAL_MODEL, LocalModelError, requestLocalModel } from "./bombai-local-model.mjs";
+import { privateTargetsAllowed, setPrivateTargetsAllowed } from "./bombai-public-fetch.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -74,8 +81,12 @@ test("assistant sends only bounded product context to the fixed local model, wit
         const body = JSON.parse(options.body);
         assert.equal(body.model, LOCAL_MODEL);
         assert.equal(body.tools, undefined);
-        assert.match(body.messages[0].content, /NO tools/);
-        assert.match(body.messages[0].content, /access-bypass/);
+        // The two bounded actions are the assistant's only capabilities, and the
+        // prompt still forbids exploitation and disabling the containment.
+        assert.match(body.messages[0].content, /ONLY capabilities/);
+        assert.match(body.messages[0].content, /must NOT run engine exploitation/);
+        assert.match(body.messages[0].content, /bypass access controls/);
+        assert.match(body.messages[0].content, /disable or weaken the sandbox/);
         const context = JSON.parse(body.messages[1].content);
         assert.equal(context.page, "/function/blueprints");
         assert.ok(context.guides.some((guide) => guide.id === "blueprints"));
@@ -312,4 +323,68 @@ test("assistant shares the analysis job budget and releases it when the client c
   await assert.rejects(() => request);
   await cancelled;
   assert.equal((await (await fetch(`${base}/health`)).json()).busy, false);
+});
+
+test("assistant action schema admits only the two safe operations", () => {
+  assert.equal(assertHelpAction(undefined), null);
+  assert.deepEqual(assertHelpAction({ type: "enable_target_override" }), { type: "enable_target_override" });
+  assert.deepEqual(assertHelpAction({ type: "run_blueprint", url: "http://localhost:8100/" }), {
+    type: "run_blueprint",
+    url: "http://localhost:8100/",
+  });
+  // Exploitation / containment / arbitrary actions are not representable.
+  assert.throws(() => assertHelpAction({ type: "run_exploit", url: "http://localhost:8100/" }), /Unsupported/);
+  assert.throws(() => assertHelpAction({ type: "disable_sandbox" }), /Unsupported/);
+  assert.throws(() => assertHelpAction({ type: "run_blueprint" }), /http\(s\) URL/);
+  assert.throws(() => assertHelpAction({ type: "enable_target_override", url: "http://x/" }), /does not take a url/);
+});
+
+test("the assistant can enable the target override and run a read-only blueprint, and nothing else", async () => {
+  try {
+    assert.equal(privateTargetsAllowed(), false);
+    // enable_target_override flips the reversible override on.
+    const enabled = await applyAssistantAction({ answer: "ok", source_ids: ["access-denied"], action: { type: "enable_target_override" } });
+    assert.equal(enabled.action_result.type, "enable_target_override");
+    assert.equal(enabled.action_result.status, "done");
+    assert.equal(privateTargetsAllowed(), true);
+
+    // run_blueprint runs the (read-only) collection via the injected analyzer and
+    // reports the page count; it never launches an engine/exploit task.
+    let analyzedUrl = "";
+    const analyze = async (url) => {
+      analyzedUrl = url;
+      return { pages: [{}, {}, {}] };
+    };
+    const ran = await applyAssistantAction(
+      { answer: "running", source_ids: ["blueprints"], action: { type: "run_blueprint", url: "http://host.docker.internal:8100/" } },
+      { analyze },
+    );
+    assert.equal(analyzedUrl, "http://host.docker.internal:8100/");
+    assert.equal(ran.action_result.status, "done");
+    assert.equal(ran.action_result.pages, 3);
+    assert.equal(ran.action_result.url, "http://host.docker.internal:8100/");
+
+    // A failed collection is reported, not thrown.
+    const failed = await applyAssistantAction(
+      { answer: "x", source_ids: ["blueprints"], action: { type: "run_blueprint", url: "http://localhost:9/" } },
+      {
+        analyze: async () => {
+          throw new Error("The website did not resolve to an address.");
+        },
+      },
+    );
+    assert.equal(failed.action_result.status, "failed");
+    assert.match(failed.action_result.detail, /did not resolve/);
+  } finally {
+    setPrivateTargetsAllowed(null);
+  }
+});
+
+test("a reply with no action, or an unsupported action, executes nothing and is returned unchanged", async () => {
+  const plain = { answer: "steps", source_ids: ["blueprints"] };
+  assert.equal(await applyAssistantAction(plain), plain);
+  const unsupported = { answer: "no", source_ids: ["tasks"], action: { type: "run_exploit" } };
+  const out = await applyAssistantAction(unsupported, { analyze: async () => assert.fail("must not run") });
+  assert.equal(out.action_result, undefined);
+  assert.equal(privateTargetsAllowed(), false);
 });
