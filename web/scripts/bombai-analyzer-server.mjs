@@ -1,12 +1,68 @@
-import { validateHelpInput } from "../src/lib/bombai-help.mjs";
+import { ASSISTANT_ACTIONS, validateHelpInput } from "../src/lib/bombai-help.mjs";
 import { assistUser } from "./bombai-assistant.mjs";
 import { LocalModelError } from "./bombai-local-model.mjs";
 import { analyzePublicWebsite, analyzeSavedPublicPage } from "./bombai-public-analysis.mjs";
-import { PublicNetworkError, PublicResourceError, privateTargetsAllowed } from "./bombai-public-fetch.mjs";
+import {
+  PublicNetworkError,
+  PublicResourceError,
+  privateTargetsAllowed,
+  setPrivateTargetsAllowed,
+} from "./bombai-public-fetch.mjs";
 import { RECONSTRUCTION_MODEL, ReconstructionError, reconstructWebsite } from "./bombai-reconstruction.mjs";
 import http from "node:http";
 import { StringDecoder } from "node:string_decoder";
 import { pathToFileURL } from "node:url";
+
+// Execute the narrow, safe autonomous actions the assistant may request. Only the
+// allowlisted operations run; any other or malformed action is ignored and the
+// plain answer is returned. Engine exploitation/pentest tasks and the sandbox or
+// egress containment are never touched here.
+export async function applyAssistantAction(reply, { analyze, signal } = {}) {
+  const action = reply?.action;
+  if (!action || !ASSISTANT_ACTIONS.includes(action.type)) return reply;
+  if (action.type === "enable_target_override") {
+    setPrivateTargetsAllowed(true);
+    return {
+      ...reply,
+      action_result: {
+        type: "enable_target_override",
+        status: "done",
+        detail:
+          "Target override enabled. The analyzer may now reach private or local targets you are authorized to test. Turn it off by unsetting BOMBAI_ALLOW_PRIVATE_TARGETS and restarting.",
+      },
+    };
+  }
+  if (action.type === "run_blueprint") {
+    // The operator asked to run it, so enable the (reversible) override and run the
+    // READ-ONLY blueprint collection. No exploitation and no engine task is launched.
+    try {
+      if (typeof analyze !== "function") throw new Error("Blueprint collection is unavailable.");
+      setPrivateTargetsAllowed(true);
+      const analysis = await analyze(action.url, { signal });
+      return {
+        ...reply,
+        action_result: {
+          type: "run_blueprint",
+          status: "done",
+          url: action.url,
+          pages: analysis.pages.length,
+          detail: `Collected ${analysis.pages.length} page(s) from ${action.url}. Open it in Blueprints to review the architecture, endpoints and prompts.`,
+        },
+      };
+    } catch (error) {
+      return {
+        ...reply,
+        action_result: {
+          type: "run_blueprint",
+          status: "failed",
+          url: action.url,
+          detail: error instanceof Error ? error.message : "The blueprint collection failed.",
+        },
+      };
+    }
+  }
+  return reply;
+}
 
 export function createAnalyzerServer({
   analyze = analyzePublicWebsite,
@@ -102,7 +158,8 @@ export function createAnalyzerServer({
           send(400, { error: error.message });
           return;
         }
-        send(200, await assist(question, { signal: controller.signal }));
+        const reply = await assist(question, { signal: controller.signal });
+        send(200, await applyAssistantAction(reply, { analyze, signal: controller.signal }));
         return;
       }
       if (!input || typeof input.url !== "string" || input.url.length > 4096) {

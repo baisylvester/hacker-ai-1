@@ -15,7 +15,20 @@ import { t } from "@/i18n";
 import { apiFetch, errorMessage } from "@/lib/api-fetch";
 import { assertHelpReply, HELP_GUIDES } from "@/lib/bombai-help.mjs";
 
-type Message = { id: string; role: "user" | "assistant"; content: string; sources?: string[] };
+type ActionResult = {
+  type: "enable_target_override" | "run_blueprint";
+  status: "done" | "failed";
+  detail: string;
+  url?: string;
+  pages?: number;
+};
+type Message = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  sources?: string[];
+  actionResult?: ActionResult;
+};
 const STARTERS = [
   "How do I create my first Blueprint?",
   "What should I do when a website returns HTTP 403?",
@@ -78,9 +91,24 @@ export function BombAIAssistant() {
         );
       const reply = assertHelpReply(await response.json());
       if (request.current !== controller) return;
+      const actionResult = reply.action_result as ActionResult | undefined;
+      // Pre-fill the Blueprints URL so the collected target is one click away.
+      if (actionResult?.type === "run_blueprint" && actionResult.status === "done" && actionResult.url) {
+        try {
+          sessionStorage.setItem("bombai:pending-url", actionResult.url);
+        } catch {
+          /* sessionStorage may be unavailable; the chat still shows the result. */
+        }
+      }
       setMessages((previous) => [
         ...previous,
-        { id: crypto.randomUUID(), role: "assistant", content: reply.answer, sources: reply.source_ids },
+        {
+          id: crypto.randomUUID(),
+          role: "assistant",
+          content: reply.answer,
+          sources: reply.source_ids,
+          actionResult,
+        },
       ]);
     } catch (failure) {
       if (request.current !== controller) return;
@@ -199,6 +227,29 @@ export function BombAIAssistant() {
                         })}
                       </div>
                     )}
+                    {message.actionResult && (
+                      <div
+                        className={`mt-3 rounded-md border px-3 py-2 text-xs ${
+                          message.actionResult.status === "done"
+                            ? "border-emerald-500/40 bg-emerald-500/5"
+                            : "border-destructive/40 bg-destructive/5"
+                        }`}
+                      >
+                        <p className="font-medium">
+                          {message.actionResult.status === "done" ? t("Done") : t("Could not complete")}
+                        </p>
+                        <p className="mt-0.5 break-words text-muted-foreground">{message.actionResult.detail}</p>
+                        {message.actionResult.type === "run_blueprint" && message.actionResult.status === "done" && (
+                          <Link
+                            href="/function/blueprints"
+                            className="mt-2 inline-block text-primary underline"
+                            onClick={() => setOpen(false)}
+                          >
+                            {t("Open in Blueprints")}
+                          </Link>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ))}
                 {busy && (
@@ -240,7 +291,7 @@ export function BombAIAssistant() {
           <div className="flex items-center justify-between gap-3">
             <p className="text-muted-foreground text-xs">
               {t(
-                "Chat stays in this page session. Do not share secrets. Answers are guidance; no tasks or settings are changed.",
+                "Chat stays in this page session. Do not share secrets. When you ask, the assistant can enable the target override and run a blueprint; it never runs attacks or changes the sandbox.",
               )}
             </p>
             {busy ? (

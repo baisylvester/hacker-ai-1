@@ -160,6 +160,28 @@ export function selectHelpGuides(input) {
   return [HELP_GUIDES.find((guide) => guide.id === "help"), ...selected.filter((guide) => guide.id !== "help")];
 }
 
+// Autonomous operator actions the assistant may request. Deliberately narrow and
+// SAFE-by-construction: enabling the reversible, operator-consented target
+// override, and running the READ-ONLY blueprint collection. The assistant may NOT
+// request engine exploitation/pentest tasks, disabling the sandbox/egress
+// containment, or anything touching credentials, approvals or other settings.
+export const ASSISTANT_ACTIONS = ["enable_target_override", "run_blueprint"];
+
+export function assertHelpAction(action) {
+  if (action === undefined || action === null) return null;
+  if (typeof action !== "object" || Array.isArray(action)) throw new Error("Invalid assistant action.");
+  if (Object.keys(action).some((key) => !["type", "url"].includes(key)))
+    throw new Error("Invalid assistant action fields.");
+  if (!ASSISTANT_ACTIONS.includes(action.type)) throw new Error("Unsupported assistant action.");
+  if (action.type === "run_blueprint") {
+    if (typeof action.url !== "string" || action.url.length > 4096 || !/^https?:\/\//i.test(action.url))
+      throw new Error("run_blueprint requires an http(s) URL.");
+    return { type: action.type, url: action.url };
+  }
+  if (action.url !== undefined) throw new Error("This action does not take a url.");
+  return { type: action.type };
+}
+
 export function assertHelpReply(reply) {
   if (
     reply?.model !== "bombai-whiterabbitneo-v3-7b:tools" ||
@@ -173,5 +195,19 @@ export function assertHelpReply(reply) {
     reply.source_ids.some((id) => !HELP_GUIDES.some((guide) => guide.id === id))
   )
     throw new Error("The assistant returned an invalid answer. Try again.");
+  if (reply.action !== undefined) assertHelpAction(reply.action);
+  // action_result is filled by the server after it executes the action; validate
+  // its shape loosely so the client can render it.
+  if (reply.action_result !== undefined) {
+    const result = reply.action_result;
+    if (
+      !result ||
+      typeof result !== "object" ||
+      !ASSISTANT_ACTIONS.includes(result.type) ||
+      !["done", "failed"].includes(result.status) ||
+      typeof result.detail !== "string"
+    )
+      throw new Error("The assistant returned an invalid action result. Try again.");
+  }
   return reply;
 }
