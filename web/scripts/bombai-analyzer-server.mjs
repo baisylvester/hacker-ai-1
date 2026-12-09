@@ -2,7 +2,7 @@ import { validateHelpInput } from "../src/lib/bombai-help.mjs";
 import { assistUser } from "./bombai-assistant.mjs";
 import { LocalModelError } from "./bombai-local-model.mjs";
 import { analyzePublicWebsite, analyzeSavedPublicPage } from "./bombai-public-analysis.mjs";
-import { PublicNetworkError, PublicResourceError } from "./bombai-public-fetch.mjs";
+import { PublicNetworkError, PublicResourceError, privateTargetsAllowed } from "./bombai-public-fetch.mjs";
 import { RECONSTRUCTION_MODEL, ReconstructionError, reconstructWebsite } from "./bombai-reconstruction.mjs";
 import http from "node:http";
 import { StringDecoder } from "node:string_decoder";
@@ -43,6 +43,10 @@ export function createAnalyzerServer({
         mode: "live-public-html-css",
         reconstruction_model: RECONSTRUCTION_MODEL,
         assistant: true,
+        // Operator target override (SSRF guard relaxation). OFF by default; the
+        // operator turns it on to assess private/local/any-port targets they are
+        // authorized to test (BOMBAI_ALLOW_PRIVATE_TARGETS).
+        allow_private_targets: privateTargetsAllowed(),
         busy,
       });
       return;
