@@ -1,3 +1,6 @@
+import { validateHelpInput } from "../src/lib/bombai-help.mjs";
+import { assistUser } from "./bombai-assistant.mjs";
+import { LocalModelError } from "./bombai-local-model.mjs";
 import { analyzePublicWebsite, analyzeSavedPublicPage } from "./bombai-public-analysis.mjs";
 import { PublicNetworkError, PublicResourceError } from "./bombai-public-fetch.mjs";
 import { RECONSTRUCTION_MODEL, ReconstructionError, reconstructWebsite } from "./bombai-reconstruction.mjs";
@@ -9,6 +12,7 @@ export function createAnalyzerServer({
   analyze = analyzePublicWebsite,
   analyzeSaved = analyzeSavedPublicPage,
   reconstruct = reconstructWebsite,
+  assist = assistUser,
   allowedOrigins = ["http://127.0.0.1:3187", "http://localhost:3187"],
 } = {}) {
   let busy = false;
@@ -34,10 +38,17 @@ export function createAnalyzerServer({
       return;
     }
     if (req.url === "/health" && req.method === "GET") {
-      send(200, { ok: true, mode: "live-public-html-css", reconstruction_model: RECONSTRUCTION_MODEL, busy });
+      send(200, {
+        ok: true,
+        mode: "live-public-html-css",
+        reconstruction_model: RECONSTRUCTION_MODEL,
+        assistant: true,
+        busy,
+      });
       return;
     }
-    if (req.url !== "/api/bombai/public-analysis" || req.method !== "POST") {
+    const isAssistant = req.url === "/api/bombai/assistant";
+    if ((!isAssistant && req.url !== "/api/bombai/public-analysis") || req.method !== "POST") {
       send(404, { error: "Analyzer route not found." });
       return;
     }
@@ -50,7 +61,7 @@ export function createAnalyzerServer({
       return;
     }
     if (busy) {
-      send(429, { error: "A public analysis is already running. Wait for it to finish." });
+      send(429, { error: "BombAI is processing another analysis or assistant message. Wait for it to finish." });
       return;
     }
     const controller = new AbortController();
@@ -65,7 +76,7 @@ export function createAnalyzerServer({
       const decoder = new StringDecoder("utf8");
       for await (const chunk of req) {
         size += chunk.length;
-        if (size > 4_000_000) {
+        if (size > (isAssistant ? 60000 : 4_000_000)) {
           send(413, { error: "Analysis request is too large." });
           return;
         }
@@ -77,6 +88,17 @@ export function createAnalyzerServer({
         input = JSON.parse(raw);
       } catch {
         send(size > 12000 ? 413 : 400, { error: "Invalid or oversized analysis request JSON." });
+        return;
+      }
+      if (isAssistant) {
+        let question;
+        try {
+          question = validateHelpInput(input);
+        } catch (error) {
+          send(400, { error: error.message });
+          return;
+        }
+        send(200, await assist(question, { signal: controller.signal }));
         return;
       }
       if (!input || typeof input.url !== "string" || input.url.length > 4096) {
@@ -110,15 +132,23 @@ export function createAnalyzerServer({
         });
       send(200, analysis);
     } catch (error) {
-      send(error instanceof PublicNetworkError || error instanceof ReconstructionError ? 503 : 422, {
-        error:
-          error instanceof Error ? error.message : "Public collection failed. No reconstruction prompt was generated.",
-        ...(error instanceof PublicNetworkError || error instanceof PublicResourceError
-          ? { code: error.code, resource_url: error.resourceURL }
-          : {}),
-        ...(error instanceof PublicResourceError ? { upstream_status: error.upstreamStatus } : {}),
-        ...(error instanceof ReconstructionError ? { code: error.code } : {}),
-      });
+      send(
+        error instanceof PublicNetworkError || error instanceof ReconstructionError || error instanceof LocalModelError
+          ? 503
+          : 422,
+        {
+          error:
+            error instanceof Error
+              ? error.message
+              : "Public collection failed. No reconstruction prompt was generated.",
+          ...(error instanceof PublicNetworkError || error instanceof PublicResourceError
+            ? { code: error.code, resource_url: error.resourceURL }
+            : {}),
+          ...(error instanceof PublicResourceError ? { upstream_status: error.upstreamStatus } : {}),
+          ...(error instanceof ReconstructionError ? { code: error.code } : {}),
+          ...(error instanceof LocalModelError ? { code: error.code } : {}),
+        },
+      );
     } finally {
       busy = false;
       clearTimeout(timer);
