@@ -149,6 +149,10 @@ an Ollama sidecar instead of a cloud provider, see
 [WhiteRabbitNeo (local Ollama)](whiterabbitneo.md). It adds no provider code: the
 model is registered as an ordinary `ollama`-format LLM profile.
 
+To test a private or local target you are authorized to assess (e.g. your own app
+at `http://localhost:8100/`), which the analyzer refuses by default, see the
+[operator target override](target-override.md).
+
 ### Port the engine to Next.js (planning)
 
 Scoping a conversion of the Go engine to an all-Node/Next.js stack? See
