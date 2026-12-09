@@ -178,33 +178,31 @@ When updating an installation that already uses a different runtime folder,
 pass its absolute path with `-RuntimeDirectory` to the installer and diagnostic
 commands. Keep that same path for subsequent launches.
 
-#### One-click full-engine launch (Mode B only)
+#### One-click launch (double-click)
 
-`Launch-BombAI.ps1` above starts the Docker engine *and* the Node web interface
-(port 3187). To start **only the Docker engine (Mode B)** and open its built-in
-website on port 8787, double-click:
-
-```
-scripts/bombai/Launch-BombAI-Full.cmd
-```
+Double-click `scripts/bombai/Launch-BombAI-Full.cmd` to bring up the complete
+BombAI stack in one step. It starts the Docker engine (port 8787) **and** the
+Node web interface with the public-site analyzer (ports 3187/3190), then opens
+the analyzer-capable UI at `http://127.0.0.1:3187/function/blueprints`. The engine
+admin UI stays available on port 8787.
 
 The `.cmd` runs `Launch-BombAI-Full.ps1`, which reuses `Start-BombAIBackend`
 (Docker Desktop start, `docker compose ... up -d --wait`, model and health
-checks) and then opens `http://127.0.0.1:8787`. It shows the same startup
-progress dialog, takes one launch at a time, and keeps its window open only on
-failure so the error and the `.bombai-runtime/` log paths stay readable. The same
-prerequisites apply: the deployment must already be complete (it builds, pulls
-and downloads nothing). Pass `-NoBrowser` or `-NoDialog` through the `.cmd` if
-needed.
+checks) for the engine, then starts `bombai-dev.mjs` for the analyzer and waits
+for it. It shows a startup progress dialog, takes one launch at a time, reuses
+whatever is already running, and keeps its window open only on failure so the
+error and the `.bombai-runtime/` log paths stay readable. Prerequisites: the
+Docker deployment must already be complete and `npm ci` run once in `web/`. Pass
+`-NoBrowser` or `-NoDialog` through the `.cmd` if needed.
 
-For a desktop icon that does this, add `-Full` to the shortcut installer:
+For a desktop icon, add `-Full` to the shortcut installer:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/bombai/Install-Shortcut.ps1 -Full
 ```
 
-It creates `BombAI (Full Engine).lnk` on the desktop, alongside (not replacing)
-the default `BombAI.lnk`.
+It creates `BombAI (Full).lnk` on the desktop, alongside (not replacing) the
+default `BombAI.lnk`.
 
 Inspect `bombai-launch-status.json` for timestamped starting/ready/failed status,
 `bombai-startup.log` for progress, `bombai-docker.stderr.log` for Docker/WSL
