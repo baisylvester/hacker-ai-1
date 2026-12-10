@@ -2827,6 +2827,8 @@
   "Run an attack task": "Chạy tác vụ tấn công",
   "Start attack": "Bắt đầu tấn công",
   "Attack task started.": "Attack task started.",
+  "Attack tasks": "Tác vụ tấn công",
+  "No attack tasks yet.": "Chưa có tác vụ tấn công nào.",
   "Could not create attack task.": "Could not create attack task.",
   "I confirm I am authorized to run active scanning and exploitation against this target.": "I confirm I am authorized to run active scanning and exploitation against this target.",
   "This starts the active engine against the target: real scanning and exploitation within the approved scope. Destructive or out-of-scope steps still pause for your approval.": "This starts the active engine against the target: real scanning and exploitation within the approved scope. Destructive or out-of-scope steps still pause for your approval.",

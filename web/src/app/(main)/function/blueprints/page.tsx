@@ -32,6 +32,7 @@ import {
   BLUEPRINT_SECTIONS,
   type BlueprintSection,
   BOMBAI_MARKER,
+  ASSAULT_MARKER,
   blueprintDiagram,
   blueprintMarkdown,
   createAssaultTask,
@@ -107,7 +108,7 @@ export default function BlueprintsPage() {
   const [attackAuthorized, setAttackAuthorized] = useState(false);
   const [creatingAttack, setCreatingAttack] = useState(false);
   const creatingAttackRef = useRef(false);
-  const [attackTaskId, setAttackTaskId] = useState("");
+  const [attackTasks, setAttackTasks] = useState<Task[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
   const [deleteFiles, setDeleteFiles] = useState(false);
@@ -149,7 +150,9 @@ export default function BlueprintsPage() {
     api
       .tasks()
       .then(({ tasks: items }) => {
-        if (!cancelled) setTasks(items.filter((task) => task.description.startsWith(`${BOMBAI_MARKER}\n`)));
+        if (cancelled) return;
+        setTasks(items.filter((task) => task.description.startsWith(`${BOMBAI_MARKER}\n`)));
+        setAttackTasks(items.filter((task) => task.description.startsWith(`${ASSAULT_MARKER}\n`)));
       })
       .catch((err: unknown) => {
         if (!cancelled) setListError(err instanceof Error ? err.message : t("Could not load tasks."));
@@ -299,7 +302,7 @@ export default function BlueprintsPage() {
     setCreatingAttack(true);
     try {
       const task = await api.createTask(createAssaultTask(target, name, brief));
-      setAttackTaskId(task.id);
+      setAttackTasks((items) => [task, ...items.filter((item) => item.id !== task.id)]);
       setAttackAuthorized(false);
       toast.success(t("Attack task started."));
     } catch (err) {
@@ -310,7 +313,7 @@ export default function BlueprintsPage() {
     }
   }
 
-  async function deleteBlueprintTask() {
+  async function deleteBombaiTask() {
     if (!deleteTarget || deletingRef.current) return;
     const id = deleteTarget.id;
     deletingRef.current = true;
@@ -325,6 +328,7 @@ export default function BlueprintsPage() {
         delete_llm_records: false,
       });
       setTasks((items) => items.filter((item) => item.id !== id));
+      setAttackTasks((items) => items.filter((item) => item.id !== id));
       // Read the current URL selection when deletion finishes, so a newer
       // selection is preserved if navigation occurred while the request ran.
       setTaskId((current) => (current === id ? "" : current));
@@ -541,17 +545,6 @@ export default function BlueprintsPage() {
                         "The selected hostname is scoped explicitly. Additional hosts require approval. Your configured model, sandbox and execution rules apply.",
                       )}
                     </p>
-                    {attackTaskId && (
-                      <p className="text-sm">
-                        {t("Attack task started.")}{" "}
-                        <Link
-                          href={`/function/tasks/detail?id=${encodeURIComponent(attackTaskId)}`}
-                          className="text-primary underline"
-                        >
-                          {t("Open task")}
-                        </Link>
-                      </p>
-                    )}
                     <Button
                       className="w-full"
                       disabled={!attackAuthorized || creatingAttack}
@@ -601,6 +594,46 @@ export default function BlueprintsPage() {
                     size="icon"
                     variant="ghost"
                     className="mr-1 shrink-0 text-destructive"
+                    aria-label={t("Delete task #{id}?", { id: task.id })}
+                    title={t("Delete task")}
+                    disabled={deleting}
+                    onClick={() => {
+                      setDeleteFiles(false);
+                      setDeleteError("");
+                      setDeleteTarget(task);
+                    }}
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>{t("Attack tasks")}</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {listLoading && <p className="text-muted-foreground text-sm">{t("Loading…")}</p>}
+              {!listLoading && !attackTasks.length && (
+                <p className="text-muted-foreground text-sm">{t("No attack tasks yet.")}</p>
+              )}
+              {attackTasks.map((task) => (
+                <div key={task.id} className="flex items-center gap-2 rounded-lg border p-3">
+                  <div className="min-w-0 flex-1">
+                    <span className="block break-words font-medium text-sm">{task.name}</span>
+                    <span className="text-muted-foreground text-sm">
+                      #{task.id} · {task.status}
+                    </span>
+                  </div>
+                  <Button variant="outline" size="sm" asChild>
+                    <Link href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}`}>{t("Open task")}</Link>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="shrink-0 text-destructive"
                     aria-label={t("Delete task #{id}?", { id: task.id })}
                     title={t("Delete task")}
                     disabled={deleting}
@@ -1015,7 +1048,7 @@ export default function BlueprintsPage() {
               disabled={deleting}
               onClick={(event) => {
                 event.preventDefault();
-                void deleteBlueprintTask();
+                void deleteBombaiTask();
               }}
             >
               {deleting ? t("Deleting") : t("Delete")}

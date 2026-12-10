@@ -2827,6 +2827,8 @@
   "Run an attack task": "运行攻击任务",
   "Start attack": "开始攻击",
   "Attack task started.": "Attack task started.",
+  "Attack tasks": "攻击任务",
+  "No attack tasks yet.": "还没有攻击任务。",
   "Could not create attack task.": "Could not create attack task.",
   "I confirm I am authorized to run active scanning and exploitation against this target.": "I confirm I am authorized to run active scanning and exploitation against this target.",
   "This starts the active engine against the target: real scanning and exploitation within the approved scope. Destructive or out-of-scope steps still pause for your approval.": "This starts the active engine against the target: real scanning and exploitation within the approved scope. Destructive or out-of-scope steps still pause for your approval.",

@@ -2827,6 +2827,8 @@
   "Run an attack task": "Exécuter une tâche d'attaque",
   "Start attack": "Démarrer l'attaque",
   "Attack task started.": "Attack task started.",
+  "Attack tasks": "Tâches d'attaque",
+  "No attack tasks yet.": "Aucune tâche d'attaque pour le moment.",
   "Could not create attack task.": "Could not create attack task.",
   "I confirm I am authorized to run active scanning and exploitation against this target.": "I confirm I am authorized to run active scanning and exploitation against this target.",
   "This starts the active engine against the target: real scanning and exploitation within the approved scope. Destructive or out-of-scope steps still pause for your approval.": "This starts the active engine against the target: real scanning and exploitation within the approved scope. Destructive or out-of-scope steps still pause for your approval.",
