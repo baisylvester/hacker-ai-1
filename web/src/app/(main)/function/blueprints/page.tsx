@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import Link from "next/link";
 
-import { ArrowRight, Copy, Download, Layers3, RefreshCw, ScanLine, Trash2 } from "lucide-react";
+import { ArrowRight, Copy, Download, Layers3, RefreshCw, ScanLine, ShieldAlert, Swords, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { PublicSiteArchitecture } from "@/components/bombai/public-site-architecture";
@@ -34,6 +34,7 @@ import {
   BOMBAI_MARKER,
   blueprintDiagram,
   blueprintMarkdown,
+  createAssaultTask,
   createBlueprintTask,
   generateSiteRebuildPrompt,
   normalizeTarget,
@@ -100,6 +101,13 @@ export default function BlueprintsPage() {
   const [authorized, setAuthorized] = useState(false);
   const [creating, setCreating] = useState(false);
   const creatingRef = useRef(false);
+  // Active attack task: a separate, explicit confirmation and a guard against a
+  // double click, because this launches the offensive engine rather than a passive
+  // collection. The created task id is surfaced so the operator can open it.
+  const [attackAuthorized, setAttackAuthorized] = useState(false);
+  const [creatingAttack, setCreatingAttack] = useState(false);
+  const creatingAttackRef = useRef(false);
+  const [attackTaskId, setAttackTaskId] = useState("");
   const [tasks, setTasks] = useState<Task[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
   const [deleteFiles, setDeleteFiles] = useState(false);
@@ -282,6 +290,23 @@ export default function BlueprintsPage() {
     } finally {
       creatingRef.current = false;
       setCreating(false);
+    }
+  }
+
+  async function createAttack() {
+    if (!attackAuthorized || creatingAttackRef.current) return;
+    creatingAttackRef.current = true;
+    setCreatingAttack(true);
+    try {
+      const task = await api.createTask(createAssaultTask(target, name, brief));
+      setAttackTaskId(task.id);
+      setAttackAuthorized(false);
+      toast.success(t("Attack task started."));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t("Could not create attack task."));
+    } finally {
+      creatingAttackRef.current = false;
+      setCreatingAttack(false);
     }
   }
 
@@ -483,6 +508,57 @@ export default function BlueprintsPage() {
                       onClick={() => void create()}
                     >
                       {creating ? t("Starting…") : t("Start observation")}
+                      <ArrowRight className="size-4" />
+                    </Button>
+                  </div>
+                </details>
+                <details className="rounded-lg border border-orange-500/30 p-3">
+                  <summary className="flex cursor-pointer items-center gap-2 font-medium text-orange-600 text-sm">
+                    <Swords className="size-4" /> {t("Run an attack task")}
+                  </summary>
+                  <div className="mt-4 space-y-4">
+                    <p className="flex gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-destructive text-sm">
+                      <ShieldAlert className="size-4 shrink-0" />
+                      <span>
+                        {t(
+                          "This starts the active engine against the target: real scanning and exploitation within the approved scope. Destructive or out-of-scope steps still pause for your approval.",
+                        )}
+                      </span>
+                    </p>
+                    <label className="flex items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={attackAuthorized}
+                        onChange={(e) => setAttackAuthorized(e.target.checked)}
+                      />
+                      <span>
+                        {t("I confirm I am authorized to run active scanning and exploitation against this target.")}
+                      </span>
+                    </label>
+                    <p className="text-muted-foreground text-xs">
+                      {t(
+                        "The selected hostname is scoped explicitly. Additional hosts require approval. Your configured model, sandbox and execution rules apply.",
+                      )}
+                    </p>
+                    {attackTaskId && (
+                      <p className="text-sm">
+                        {t("Attack task started.")}{" "}
+                        <Link
+                          href={`/function/tasks/detail?id=${encodeURIComponent(attackTaskId)}`}
+                          className="text-primary underline"
+                        >
+                          {t("Open task")}
+                        </Link>
+                      </p>
+                    )}
+                    <Button
+                      className="w-full"
+                      disabled={!attackAuthorized || creatingAttack}
+                      type="button"
+                      onClick={() => void createAttack()}
+                    >
+                      {creatingAttack ? t("Starting…") : t("Start attack")}
                       <ArrowRight className="size-4" />
                     </Button>
                   </div>
