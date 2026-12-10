@@ -10,8 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
-import { copyText } from "@/lib/utils";
 import type { Finding, Task, TaskNode, TrafficExchange } from "@/lib/types";
+import { copyText } from "@/lib/utils";
 
 function hostFromDescription(description: string): string {
   const m = description.match(/^Target: (https?:\/\/[^\r\n]+)$/m);
@@ -54,7 +54,9 @@ export function InspectTab({ taskId }: { taskId: string }) {
     setFindings(f);
     setGraph(g.nodes);
     const host = tk ? hostFromDescription(tk.description) : "";
-    const tr = await api.traffic(0, 100, host, "", "").catch(() => ({ enabled: false, exchanges: [] as TrafficExchange[] }));
+    const tr = await api
+      .traffic(0, 100, host, "", "")
+      .catch(() => ({ enabled: false, exchanges: [] as TrafficExchange[] }));
     setExchanges(tr.exchanges ?? []);
     const md = await api.report(taskId).catch(() => "");
     setReport(md);
@@ -139,7 +141,11 @@ export function InspectTab({ taskId }: { taskId: string }) {
           </Button>
         </CardHeader>
         <CardContent className="space-y-4">
-          {task && <p className="text-muted-foreground text-sm">{t("Target host")}: {hostFromDescription(task.description) || t("unknown")}</p>}
+          {task && (
+            <p className="text-muted-foreground text-sm">
+              {t("Target host")}: {hostFromDescription(task.description) || t("unknown")}
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <Stat label={t("Exchanges captured")} value={exchanges.length} />
             <Stat label={t("Findings")} value={findings.length} />
@@ -191,9 +197,13 @@ export function InspectTab({ taskId }: { taskId: string }) {
           {exchangeDetail ? (
             <div className="space-y-2">
               <p className="font-medium text-sm">{t("Request")}</p>
-              <pre className="max-h-56 overflow-auto rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap">{exchangeDetail.req}</pre>
+              <pre className="max-h-56 overflow-auto rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap">
+                {exchangeDetail.req}
+              </pre>
               <p className="font-medium text-sm">{t("Response")}</p>
-              <pre className="max-h-56 overflow-auto rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap">{exchangeDetail.resp}</pre>
+              <pre className="max-h-56 overflow-auto rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap">
+                {exchangeDetail.resp}
+              </pre>
             </div>
           ) : (
             <p className="text-muted-foreground text-sm">{t("Select an exchange to view its request and response.")}</p>
